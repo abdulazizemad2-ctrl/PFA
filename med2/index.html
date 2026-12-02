@@ -55,6 +55,8 @@ select{font:inherit;font-family:var(--f);background:var(--surface);color:var(--i
 .dots{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0 0}
 .dots button{width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-size:.8rem;cursor:pointer;font-variant-numeric:tabular-nums}
 .dots button.done{background:var(--soft);color:var(--ink);border-color:var(--navy)}
+.dots button.good{background:var(--ok-bg);border-color:var(--ok);color:var(--ok)}
+.dots button.wrongd{background:var(--bad-bg);border-color:var(--bad);color:var(--bad)}
 .dots button.cur{outline:2px solid var(--navy);outline-offset:1px}
 .dots button.flag{border-color:var(--gold);box-shadow:inset 0 -3px 0 var(--gold)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:12px}
@@ -184,7 +186,9 @@ function home(){
     <button class="mode" id="m-wrong" ${wrong.size?'':'disabled'}>${T('مراجعة أخطائي')}<small>${T(wrong.size?wrong.size+' سؤالاً أخطأت فيها سابقاً.':'لا توجد أخطاء محفوظة بعد.')}</small></button>
     <button class="mode" id="m-flag" ${flagged.size?'':'disabled'}>${T('الأسئلة المعلّمة')}<small>${T(flagged.size?flagged.size+' سؤالاً علّمتها للمراجعة.':'علّم أي سؤال أثناء الحل ليظهر هنا.')}</small></button>
   </div>
-  <label class="toggle" style="margin-top:12px"><input type="checkbox" id="useTimer" ${st.get('useTimer',true)?'checked':''}>${T('مؤقت النموذج المحاكي: '+MODEL.minutes+' دقيقة')}</label>
+  <div class="row" style="margin-top:12px;gap:18px">
+  <label class="toggle"><input type="checkbox" id="instant" ${st.get('instant',true)?'checked':''}>${T('الإجابة الفورية: يظهر التصحيح والتعليل بعد كل سؤال')}</label>
+  <label class="toggle"><input type="checkbox" id="useTimer" ${st.get('useTimer',true)?'checked':''}>${T('مؤقت النموذج المحاكي: '+MODEL.minutes+' دقيقة')}</label></div>
   <h2>${T('حسب المحاضرة أو المبحث')}</h2>
   <div class="row">
     ${UNITS.map((u,i)=>`<button class="chip" id="u${i}" data-u="${u}">${T(u)}</button>`).join('')}
@@ -192,6 +196,7 @@ function home(){
   </div>
   <p class="note">${T('يُحفظ تقدمك وأخطاؤك تلقائياً في هذا المتصفح.')}</p>`;
   const tm=document.getElementById('useTimer'); tm.onchange=()=>st.set('useTimer',tm.checked);
+  const ins=document.getElementById('instant'); ins.onchange=()=>st.set('instant',ins.checked);
   const ids=BANK.map(q=>q.id);
   document.getElementById('m-model').onclick=()=>start('نموذج محاكي',buildModel(),tm.checked?MODEL.minutes*60:0);
   document.getElementById('m-prev').onclick=()=>start('الأسئلة السابقة',ids.filter(i=>BANK[i].s==='P'));
@@ -205,7 +210,7 @@ function home(){
 
 function start(name,list,secs=0){
   if(!list.length)return;
-  S={name,list,pos:0,ans:{},secs,deadline:secs?Date.now()+secs*1000:0,done:false,confirm:false};
+  S={name,list,pos:0,ans:{},secs,deadline:secs?Date.now()+secs*1000:0,done:false,confirm:false,instant:st.get('instant',true)};
   save(); runTimer(); render(); window.scrollTo(0,0);
 }
 const fmt=s=>{s=Math.max(0,Math.floor(s));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
@@ -218,7 +223,7 @@ function runTimer(){
 
 function render(){
   const i=S.list[S.pos], q=BANK[i], a=S.ans[i], n=S.list.length, done=Object.keys(S.ans).length;
-  const dots=S.list.map((id,k)=>`<button class="${S.ans[id]!==undefined?'done':''} ${k===S.pos?'cur':''} ${flagged.has(id)?'flag':''}" data-k="${k}" aria-label="السؤال ${k+1}">${k+1}</button>`).join('');
+  const dots=S.list.map((id,k)=>`<button class="${S.ans[id]!==undefined?(S.instant?(S.ans[id]===BANK[id].a?'done good':'done wrongd'):'done'):''} ${k===S.pos?'cur':''} ${flagged.has(id)?'flag':''}" data-k="${k}" aria-label="السؤال ${k+1}">${k+1}</button>`).join('');
   app.innerHTML=`
   <div class="bar"><span class="meta">${T(S.name)} · ${T('السؤال')} ${S.pos+1} ${T('من')} ${n} · ${T('أُجيب')} ${done}</span>
   ${S.deadline?`<span class="timer" id="timer">${icon('clock')}<span>${fmt((S.deadline-Date.now())/1000)}</span></span>`:''}</div>
@@ -226,7 +231,8 @@ function render(){
   <div class="dots">${dots}</div>
   <div class="card">
     <div class="qhead"><span class="qnum">${S.pos+1}</span><span class="qtext"><small>${T(q.u+' · '+q.t)}</small>${T(q.q)}</span></div>
-    <div class="opts">${q.o.map((o,k)=>`<button class="opt ${a===k?'sel':''}" data-k="${k}" id="op${k}"><span class="lt">${T(LET[k])}</span><span>${T(o)}</span></button>`).join('')}</div>
+    <div class="opts">${q.o.map((o,k)=>{const lock=S.instant&&a!==undefined;const c=lock?(k===q.a?'ok':(k===a?'bad':'')):(a===k?'sel':'');return `<button class="opt ${c}" data-k="${k}" id="op${k}" ${lock?'disabled':''}><span class="lt">${T(LET[k])}</span><span>${T(o)}</span></button>`}).join('')}</div>
+    ${S.instant&&a!==undefined?`<div class="why"><b style="color:${a===q.a?'var(--ok)':'var(--bad)'}">${T(a===q.a?'إجابة صحيحة. ':'إجابة خاطئة. ')}</b>${T(q.r)}${q.s==='P'?` <span class="badge P" style="margin-inline-start:6px">${icon('star',1)}${T('سؤال سابق')}</span>`:''}</div>`:''}
   </div>
   <div class="actions">
     <div class="row"><button class="btn ghost" id="prev" ${S.pos?'':'disabled'}>${T('السابق')}</button>
@@ -235,7 +241,7 @@ function render(){
     <button class="btn ghost" id="submit">${T('تسليم')}</button><button class="btn ghost" id="home">${T('القائمة')}</button></div>
   </div>
   ${S.confirm?`<div class="confirm">${T('بقي '+(n-done)+' سؤالاً دون إجابة. هل تريد التسليم؟')}<div class="row" style="margin-top:8px"><button class="btn" id="yes">${T('نعم، سلّم')}</button><button class="btn ghost" id="no">${T('أكمل الحل')}</button></div></div>`:''}`;
-  app.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{S.ans[i]=+b.dataset.k;S.confirm=false;save();render()});
+  app.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{if(S.instant&&S.ans[i]!==undefined)return;S.ans[i]=+b.dataset.k;S.confirm=false;if(S.instant){if(S.ans[i]===q.a)wrong.delete(i);else wrong.add(i);st.set('wrong',[...wrong])}save();render()});
   app.querySelectorAll('.dots button').forEach(b=>b.onclick=()=>{S.pos=+b.dataset.k;S.confirm=false;save();render()});
   document.getElementById('prev').onclick=()=>{S.pos--;save();render()};
   document.getElementById('next').onclick=()=>{if(S.pos===n-1)ask();else{S.pos++;save();render()}};
